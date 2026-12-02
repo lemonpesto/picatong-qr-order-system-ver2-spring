@@ -1,5 +1,6 @@
 package lemon.qrordersystem.service;
 
+import lemon.qrordersystem.dto.OrderItemStateDto;
 import lemon.qrordersystem.entity.cart.Cart;
 import lemon.qrordersystem.entity.cart.CartItem;
 import lemon.qrordersystem.entity.item.Item;
@@ -35,11 +36,11 @@ public class OrderService {
     // ============================================================================
 
     /**
-     * 주문 생성 (장바구니 -> 주문)
+     * 주문 생성
+     * - 장바구니 잠금
      */
     @Transactional
-    public Order createOrder(Long tableId) {
-        // 장바구니 가져오기 (장바구니 비어 있으면 주문 생성 불가)
+    public Order createOrder(Long tableId, String sessionId) {        // 장바구니 가져오기 (장바구니 비어 있으면 주문 생성 불가)
         Cart cart = cartService.getOrCreateCart(tableId);
         List<CartItem> cartItems = cart.getCartItems();
 
@@ -83,20 +84,26 @@ public class OrderService {
         order.setTotals(totalAmount, totalQuantity);
         Order savedOrder = orderRepository.save(order);
 
-        // 트랜잭션 커밋 후 WebSocket 알림 (sendAfterCommit 사용)
+        // 트랜잭션 커밋 후 WebSocket 알림
         ws.adminConfirmReload();
-        ws.tableRedirect(tableId, "/items", "같은 테이블에서 주문이 시작되어 장바구니 접근이 제한됩니다.");
+        ws.tableRedirect(tableId, sessionId, "/items", "주문이 시작되었습니다.");
+        ws.tableCartUpdated(tableId, cartService.buildCartSyncDto(tableId));
 
         return savedOrder;
     }
 
     @Transactional
-    public Order getOrCreatePaymentPendingOrder(Long tableId) {
+    public Order getOrCreatePaymentPendingOrder(Long tableId, String sessionId) {
 
         // 1) 이미 미결제 주문이 있으면 새로 만들지 말고 그대로 반환
         return orderRepository
                 .findFirstByTable_IdAndStatusOrderByCreatedAtDesc(tableId, OrderStatus.PAYMENT_PENDING)
-                .orElseGet(() -> createOrder(tableId));
+                .map(order -> {
+                    ws.tableRedirect(tableId, sessionId, "/items", "주문이 시작되었습니다.");
+                    ws.tableCartUpdated(tableId, cartService.buildCartSyncDto(tableId));
+                    return order;
+                })
+                .orElseGet(() -> createOrder(tableId, sessionId));
     }
 
     // ============================================================================
@@ -104,7 +111,9 @@ public class OrderService {
     // ============================================================================
 
     /**
-     * 입금 완료 (주문 상태: 입금 중 -> 입금 확인 대기 중)
+     * 입금 완료
+     * - 주문 상태: '입금 확인 대기 중'으로 변경
+     * - 장바구니 잠금 해제
      */
     @Transactional
     public void requestPaymentConfirm(Long orderId, Long tableId) {
@@ -118,18 +127,13 @@ public class OrderService {
 
         order.requestPaymentConfirm();
 
-        // 1. 장바구니 상태 ACTIVE로 바꾸기
-        cartService.unlockCartToActive(tableId);
-
-        // 2. 입금 완료 요청 시 장바구니 비우기
-        cartService.clearCart(tableId);
-
         // 트랜잭션 커밋 후 WebSocket 알림
         ws.adminConfirmReload();
     }
 
     /**
-     * 주문 취소 (입금 중 상태일 때만 가능)
+     * 주문 취소
+     * - 주문 삭제
      */
     @Transactional
     public void deleteOrder(Long orderId, Long tableId) {
@@ -143,7 +147,7 @@ public class OrderService {
 
         // 상태 체크: PAYMENT_PENDING 상태만 삭제 가능
         if (order.getStatus() != OrderStatus.PAYMENT_PENDING) {
-            throw new BusinessException("취소할 수 없는 주문입니다. (이미 입금 확인 요청됨)");
+            throw new BusinessException("이미 처리된 주문입니다.");
         }
 
         // 주문 삭제
@@ -152,7 +156,8 @@ public class OrderService {
 
         // 트랜잭션 커밋 후 WebSocket 알림
         ws.adminConfirmReload();
-        ws.tableInfo(tableId, "주문이 취소되어 장바구니 이용이 가능합니다.");
+//        ws.tableRedirect(tableId, "/items", "주문이 취소되었습니다.");
+        ws.tableInfo(tableId, "주문이 취소되었습니다.");
     }
 
     // ============================================================================
@@ -160,7 +165,10 @@ public class OrderService {
     // ============================================================================
 
     /**
-     * 입금 확인 (PAYMENT_CONFIRM_WAITING -> COOKING)
+     * 입금 확인
+     * - 주문 상태 '조리 중'으로 변경
+     * - 장바구니 잠금 해제
+     * - 장바구니 비우기
      */
     @Transactional
     public void confirmPayment(Long orderId) {
@@ -170,15 +178,22 @@ public class OrderService {
         Long tableId = order.getTable().getId();
 
         order.confirmPayment();
+        cartService.unlockCartToActive(tableId);
+        cartService.clearCart(tableId);
 
         // 트랜잭션 커밋 후 WebSocket 알림
         ws.adminServeReload();
         ws.adminKitchenReload();
-        ws.paymentRedirect(tableId, orderId, "/payment/confirm/success", "입금이 확인되었습니다.");
+        ws.paymentRedirect(tableId, orderId, "/payments/confirm/success", "입금이 확인되었습니다.");
+        ws.tableInfo(tableId, "주문이 접수되었습니다.");
+        ws.tableCartUpdated(tableId, cartService.buildCartSyncDto(tableId));
     }
 
     /**
      * 주문 취소
+     * - 주문 상태 CANCELLED로 변경
+     * - 장바구니 잠금 해제
+     * - 장바구니 비우기
      */
     @Transactional
     public void cancelOrder(Long orderId) {
@@ -188,15 +203,14 @@ public class OrderService {
         Long tableId = order.getTable().getId();
 
         order.cancel();
-
-        // 1. 장바구니 상태 ACTIVE로 바꾸기
         cartService.unlockCartToActive(tableId);
-
-        // 2. 주문 취소 후 장바구니 비우기
         cartService.clearCart(tableId);
 
         // 트랜잭션 커밋 후 WebSocket 알림
-        ws.paymentRedirect(tableId, orderId, "/payment/confirm/cancel", "관리자에 의해 주문이 취소되었습니다.");
+        ws.paymentRedirect(tableId, orderId, "/payments/confirm/cancel", "관리자에 의해 주문이 취소되었습니다.");
+//        ws.tableRedirect(tableId, "/items", "주문이 취소되었습니다.");
+        ws.tableInfo(tableId, "주문이 취소되었습니다.");
+        ws.tableCartUpdated(tableId, cartService.buildCartSyncDto(tableId));
     }
 
     // ============================================================================
@@ -309,6 +323,46 @@ public class OrderService {
 
         // 트랜잭션 커밋 후 WebSocket 알림
         ws.serveOrderComplete(orderId); // 서빙 페이지 내 동기화
+    }
+
+    /** Apply a supported administrator transition; replaying the same target is a no-op. */
+    @Transactional
+    public OrderStatus updateStatus(Long orderId, OrderStatus target) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new OrderNotFoundException(orderId));
+        if (target != OrderStatus.COOKING && target != OrderStatus.SERVING
+                && target != OrderStatus.COMPLETED && target != OrderStatus.CANCELLED) {
+            throw new BusinessException("지원하지 않는 관리자 주문 상태입니다.");
+        }
+        if (order.getStatus() == target) return target;
+        switch (target) {
+            case COOKING -> confirmPayment(orderId);
+            case SERVING -> {
+                if (order.getStatus() != OrderStatus.COOKING) {
+                    throw new IllegalStateException("조리 중인 주문만 서빙 단계로 변경할 수 있습니다.");
+                }
+                completeCooking(orderId);
+            }
+            case COMPLETED -> completeServing(orderId);
+            case CANCELLED -> cancelOrder(orderId);
+            default -> throw new BusinessException("지원하지 않는 관리자 주문 상태입니다.");
+        }
+        return order.getStatus();
+    }
+
+    @Transactional
+    public OrderItemStateDto updateItemState(Long orderId, Long orderItemId, Boolean cooked, Boolean served) {
+        OrderItem item = orderItemRepository.findByIdAndOrder_Id(orderItemId, orderId)
+                .orElseThrow(() -> new OrderNotFoundException(orderId));
+        if (cooked != null) {
+            if (cooked) markItemAsCooked(orderId, orderItemId);
+            else markItemAsUncooked(orderId, orderItemId);
+        }
+        if (served != null) {
+            if (served) markItemAsServed(orderId, orderItemId);
+            else markItemAsUnserved(orderId, orderItemId);
+        }
+        return new OrderItemStateDto(orderId, orderItemId, item.getCooked(), item.getServed());
     }
 
     // ============================================================================

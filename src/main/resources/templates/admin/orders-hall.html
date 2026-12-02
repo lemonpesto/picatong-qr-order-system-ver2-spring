@@ -5,8 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <title th:text="${pageTitle}">관리자 페이지</title>
 
-    <link rel="stylesheet" th:href="@{/css/admin-unified.css}" />
+    <link rel="stylesheet" th:href="@{/css/admin-unified.css}"/>
     <script src="https://kit.fontawesome.com/a3ff865f92.js" crossorigin="anonymous"></script>
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <script th:src="@{/js/api.js}"></script>
 </head>
 
 <body class="admin">
@@ -79,7 +82,7 @@
 
             <!-- 입금 확인 / 주문 취소 -->
             <div class="admin-order__actions admin-order__actions--confirm">
-                <form th:action="@{/admin/orders/{orderId}/cancel(orderId=${order.id})}" method="post" style="display:inline;">
+                <form th:attr="data-order-id=${order.id}" onsubmit="return updatePaymentStatus(event, this, 'CANCELLED')" style="display:inline;">
                     <button type="submit"
                             class="btn js-btn-cancel"
                             th:classappend="${order.status.name() == 'PAYMENT_PENDING'} ? ' btn--cancel--pending' : ' btn--cancel--after'"
@@ -88,7 +91,7 @@
                     </button>
                 </form>
 
-                <form th:action="@{/admin/orders/{orderId}/confirm(orderId=${order.id})}" method="post" style="display:inline;">
+                <form th:attr="data-order-id=${order.id}" onsubmit="return updatePaymentStatus(event, this, 'COOKING')" style="display:inline;">
                     <button type="submit"
                             class="btn js-btn-confirm"
                             th:classappend="${order.status.name() == 'PAYMENT_PENDING'} ? ' btn--confirm--pending' : ' btn--confirm--waiting'"
@@ -113,7 +116,8 @@
 
             <div class="admin-card__header admin-order__header">
                 <span class="admin-order__table" th:text="'테이블 ' + ${order.table.tableNum}">테이블 1</span>
-                <span class="admin-card__meta" th:text="${#temporals.format(order.createdAt, 'HH:mm:ss')}">12:34:56</span>
+                <span class="admin-card__meta"
+                      th:text="${#temporals.format(order.createdAt, 'HH:mm:ss')}">12:34:56</span>
             </div>
 
             <ul class="admin-checklist">
@@ -152,6 +156,7 @@
 
 <script th:src="@{/js/admin-sidebar.js}"></script>
 <script th:src="@{/js/toast.js}"></script>
+
 <!-- 공통 스크립트 끝 -->
 
 <script th:inline="javascript">
@@ -181,15 +186,15 @@
     /* =========================================================
      *  Utils
      * ========================================================= */
-    const safeJson = (str) => {
-        try { return JSON.parse(str); } catch { return null; }
-    };
 
     const isConfirmTab = () => activeTab === 'confirm';
-    const isServeTab   = () => activeTab === 'serve';
+    const isServeTab = () => activeTab === 'serve';
 
     const disconnectQuietly = () => {
-        try { stompClient?.disconnect(); } catch (e) {}
+        try {
+            stompClient?.disconnect();
+        } catch (e) {
+        }
     };
 
     /* =========================================================
@@ -225,7 +230,7 @@
 
     const subscribeReloadTopics = () => {
         const onReload = (message) => {
-            const evt = safeJson(message.body);
+            const evt = ApiUtils.safeJson(message.body);
             if (evt?.type === 'RELOAD') window.location.reload();
         };
 
@@ -245,7 +250,7 @@
 
                 // 주방->서빙 조리완료 동기화
                 stompClient.subscribe(WS.topics.orderProgress(orderItemId), (message) => {
-                    const evt = safeJson(message.body);
+                    const evt = ApiUtils.safeJson(message.body);
                     if (!evt) return;
 
                     updateOrderItemCooked(evt.orderId, evt.orderItemId, evt.checked);
@@ -253,7 +258,7 @@
 
                 // 서빙 페이지 내 실시간 동기화
                 stompClient.subscribe(WS.topics.serveProgress(orderItemId), (message) => {
-                    const evt = safeJson(message.body);
+                    const evt = ApiUtils.safeJson(message.body);
                     if (!evt) return;
 
                     updateOrderItemServed(evt.orderId, evt.orderItemId, evt.checked);
@@ -272,7 +277,7 @@
                 subscribedComplete.add(orderId);
 
                 stompClient.subscribe(WS.topics.serveComplete(orderId), (message) => {
-                    const evt = safeJson(message.body);
+                    const evt = ApiUtils.safeJson(message.body);
                     if (!evt) return;
 
                     const doneOrderId = evt?.data?.orderId;
@@ -305,16 +310,16 @@
                 const isAfterPaymentPending = card.classList.contains('admin-card--accent-green');
 
                 const confirmBtn = card.querySelector('button.js-btn-confirm');
-                const cancelBtn  = card.querySelector('button.js-btn-cancel');
+                const cancelBtn = card.querySelector('button.js-btn-cancel');
 
                 if (confirmBtn) {
                     confirmBtn.classList.toggle('btn--confirm--pending', !isAfterPaymentPending);
-                    confirmBtn.classList.toggle('btn--confirm--after',   isAfterPaymentPending);
+                    confirmBtn.classList.toggle('btn--confirm--after', isAfterPaymentPending);
                 }
 
                 if (cancelBtn) {
                     cancelBtn.classList.toggle('btn--cancel--pending', !isAfterPaymentPending);
-                    cancelBtn.classList.toggle('btn--cancel--after',   isAfterPaymentPending);
+                    cancelBtn.classList.toggle('btn--cancel--after', isAfterPaymentPending);
                 }
             });
     };
@@ -327,6 +332,20 @@
         document.querySelectorAll('#serve-list .js-serve-card').forEach(updateCompleteButton);
     };
 
+    const updatePaymentStatus = (event, form, status) => {
+        event.preventDefault();
+        const button = form.querySelector('button');
+        button.disabled = true;
+        apiFetch(`/api/admin/orders/${form.dataset.orderId}`, {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({status})
+        }).then(() => window.location.reload()).catch(error => {
+            showToast(error.message);
+            button.disabled = false;
+        });
+        return false;
+    };
+
     const onServeCheckChanged = (checkbox) => {
         const card = checkbox?.closest('.js-serve-card');
         if (card) updateCompleteButton(card);
@@ -336,13 +355,15 @@
         const orderItemId = checkbox.getAttribute('data-order-item-id');
         const isChecked = checkbox.checked;
 
-        const endpoint = isChecked
-            ? `/admin/orders/${orderId}/items/${orderItemId}/serve`
-            : `/admin/orders/${orderId}/items/${orderItemId}/unserve`;
-
-        fetch(endpoint, { method: 'POST' })
-            .then(res => res.json())
-            .catch(err => console.error('서빙 상태 업데이트 실패:', err));
+        const endpoint = `/api/admin/orders/${orderId}/items/${orderItemId}`;
+        apiFetch(endpoint, {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({served: isChecked})
+        }).catch(err => {
+            checkbox.checked = !isChecked;
+            if (card) updateCompleteButton(card);
+            showToast(err.message);
+        });
     };
 
     const completeServeOrder = async (button) => {
@@ -351,20 +372,18 @@
         const orderId = button?.getAttribute('data-order-id');
         if (!orderId) return;
 
-        const url = `/admin/orders/${orderId}/complete`;
+        const url = `/api/admin/orders/${orderId}`;
 
         const prev = button.disabled;
         button.disabled = true;
         try {
-            const res = await fetch(url, { method: 'POST' });
+            const res = await apiFetch(url, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: 'COMPLETED'}) });
             const data = await res.json();
 
-            if (data.success && data.message) {
-                showToast(data.message);
-            }
+            if (data.status === 'COMPLETED') showToast('서빙이 완료되었습니다.');
         } catch (err) {
             console.error(err);
-            alert('오류가 발생했습니다: ' + (err?.message || err));
+            showToast(err?.message || '오류가 발생했습니다.');
         } finally {
             button.disabled = prev;
         }
@@ -400,7 +419,9 @@
         if (label && !cooked) {
             label.style.transition = 'background 0.3s';
             label.style.background = '#f8d7da';
-            setTimeout(() => { label.style.background = ''; }, 700);
+            setTimeout(() => {
+                label.style.background = '';
+            }, 700);
         }
 
         updateCompleteButton(orderCard);

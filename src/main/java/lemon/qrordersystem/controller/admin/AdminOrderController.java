@@ -1,17 +1,14 @@
 package lemon.qrordersystem.controller.admin;
 
 import lemon.qrordersystem.entity.order.Order;
-import lemon.qrordersystem.repository.TableRepository;
 import lemon.qrordersystem.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.List;
-import java.util.Map;
 
 @Slf4j
 @Controller
@@ -20,7 +17,6 @@ import java.util.Map;
 public class AdminOrderController {
 
     private final OrderService orderService;
-    private final TableRepository tableRepository;
 
     /**
      * 홀 페이지 - 입금 확인 탭
@@ -44,64 +40,6 @@ public class AdminOrderController {
         model.addAttribute("activeTab", "serve");
         model.addAttribute("pageTitle", "홀");
         return "admin/orders-hall";
-    }
-
-    /* 입금 확인 처리 */
-
-    /**
-     * 입금 확인 처리
-     */
-    @PostMapping("/{orderId}/confirm")
-    public String confirmPayment(@PathVariable Long orderId,
-                                 RedirectAttributes redirectAttrs) {
-        orderService.confirmPayment(orderId);
-        redirectAttrs.addFlashAttribute("successMessage", "입금 확인이 완료되었습니다.");
-        return "redirect:/admin/orders/hall";
-    }
-
-    /**
-     * 주문 취소 처리
-     */
-    @PostMapping("/{orderId}/cancel")
-    public String cancelOrder(@PathVariable Long orderId,
-                              RedirectAttributes redirectAttrs) {
-        orderService.cancelOrder(orderId);
-        redirectAttrs.addFlashAttribute("successMessage", "주문이 취소되었습니다.");
-        return "redirect:/admin/orders/hall";
-    }
-
-    /* 서빙 처리 */
-
-    /**
-     * 개별 아이템 서빙 완료 처리 (AJAX)
-     */
-    @PostMapping("/{orderId}/items/{orderItemId}/serve")
-    @ResponseBody
-    public Map<String, Object> serveItem(@PathVariable Long orderId,
-                                         @PathVariable Long orderItemId) {
-        orderService.markItemAsServed(orderId, orderItemId);
-        return Map.of("success", true);
-    }
-
-    /**
-     * 개별 아이템 서빙 취소 처리 (AJAX)
-     */
-    @PostMapping("/{orderId}/items/{orderItemId}/unserve")
-    @ResponseBody
-    public Map<String, Object> unserveItem(@PathVariable Long orderId,
-                                           @PathVariable Long orderItemId) {
-        orderService.markItemAsUnserved(orderId, orderItemId);
-        return Map.of("success", true);
-    }
-
-    /**
-     * 서빙 완료 처리
-     */
-    @PostMapping("/{orderId}/complete")
-    @ResponseBody
-    public Map<String, Object> completeServing(@PathVariable Long orderId) {
-        orderService.completeServing(orderId);
-        return Map.of("success", true, "message", "서빙이 완료되었습니다.");
     }
 
     /* 주문 내역 */

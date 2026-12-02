@@ -1,5 +1,6 @@
 package lemon.qrordersystem.controller.user.page;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lemon.qrordersystem.dto.CartSummaryDto;
 import lemon.qrordersystem.entity.cart.Cart;
 import lemon.qrordersystem.entity.cart.CartItem;
@@ -26,13 +27,14 @@ public class CartPageController {
     @GetMapping("/cart")
     public String cart(
             @AuthenticationPrincipal CustomUserDetails userDetails,
+            HttpServletRequest request,
             Model model) {
 
         Long tableId = userDetails.getId();
 
         // 장바구니 상태 확인
-        Cart cart = cartService.getOrCreateCart(tableId);
-        boolean isOrdering = (cart.getStatus() == CartStatus.ORDERING);
+        boolean isOrdering = cartService.findCurrentCart(tableId)
+                .map(cart -> cart.getStatus() == CartStatus.ORDERING).orElse(false);
 
         // 장바구니 아이템과 요약 정보
         List<CartItem> cartItems = cartService.getCartItems(userDetails.getId());
@@ -46,6 +48,8 @@ public class CartPageController {
         model.addAttribute("navBack", "/items");
         model.addAttribute("returnUrl", "/cart");
         model.addAttribute("tableNum", userDetails.getTableNum());
+        model.addAttribute("tableId", userDetails.getId());
+        model.addAttribute("sessionId", request.getSession().getId());
 
         return "user/cart";
     }
