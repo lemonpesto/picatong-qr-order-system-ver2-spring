@@ -7,6 +7,9 @@
 
     <link rel="stylesheet" th:href="@{/css/admin-unified.css}"/>
     <script src="https://kit.fontawesome.com/a3ff865f92.js" crossorigin="anonymous"></script>
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <script th:src="@{/js/api.js}"></script>
 </head>
 
 <body class="admin">
@@ -79,8 +82,7 @@
 
             <!-- 입금 확인 / 주문 취소 -->
             <div class="admin-order__actions admin-order__actions--confirm">
-                <form th:action="@{/admin/orders/{orderId}/cancel(orderId=${order.id})}" method="post"
-                      style="display:inline;">
+                <form th:attr="data-order-id=${order.id}" onsubmit="return updatePaymentStatus(event, this, 'CANCELLED')" style="display:inline;">
                     <button type="submit"
                             class="btn js-btn-cancel"
                             th:classappend="${order.status.name() == 'PAYMENT_PENDING'} ? ' btn--cancel--pending' : ' btn--cancel--after'"
@@ -89,8 +91,7 @@
                     </button>
                 </form>
 
-                <form th:action="@{/admin/orders/{orderId}/confirm(orderId=${order.id})}" method="post"
-                      style="display:inline;">
+                <form th:attr="data-order-id=${order.id}" onsubmit="return updatePaymentStatus(event, this, 'COOKING')" style="display:inline;">
                     <button type="submit"
                             class="btn js-btn-confirm"
                             th:classappend="${order.status.name() == 'PAYMENT_PENDING'} ? ' btn--confirm--pending' : ' btn--confirm--waiting'"
@@ -155,7 +156,7 @@
 
 <script th:src="@{/js/admin-sidebar.js}"></script>
 <script th:src="@{/js/toast.js}"></script>
-<script th:src="@{/js/api.js}"></script>
+
 <!-- 공통 스크립트 끝 -->
 
 <script th:inline="javascript">
@@ -331,7 +332,21 @@
         document.querySelectorAll('#serve-list .js-serve-card').forEach(updateCompleteButton);
     };
 
-    const onServeCheckChanged = async (checkbox) => {
+    const updatePaymentStatus = (event, form, status) => {
+        event.preventDefault();
+        const button = form.querySelector('button');
+        button.disabled = true;
+        apiFetch(`/api/admin/orders/${form.dataset.orderId}`, {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({status})
+        }).then(() => window.location.reload()).catch(error => {
+            showToast(error.message);
+            button.disabled = false;
+        });
+        return false;
+    };
+
+    const onServeCheckChanged = (checkbox) => {
         const card = checkbox?.closest('.js-serve-card');
         if (card) updateCompleteButton(card);
 
@@ -340,23 +355,15 @@
         const orderItemId = checkbox.getAttribute('data-order-item-id');
         const isChecked = checkbox.checked;
 
-        const endpoint = isChecked
-            ? `/admin/orders/${orderId}/items/${orderItemId}/serve`
-            : `/admin/orders/${orderId}/items/${orderItemId}/unserve`;
-
-        try {
-            const res = await fetch(endpoint, {
-                method: 'POST',
-                headers: {Accept: 'application/json'},
-            });
-            if (!res.ok) {
-                const errMsg = await ApiUtils.readErrorMessage(res);
-                throw new Error(errMsg || '서빙 상태 업데이트 실패');
-            }
-        } catch (err) {
-            console.error('서빙 상태 업데이트 실패:', err);
-            showToast(err?.message || '서빙 상태 업데이트 실패');
-        }
+        const endpoint = `/api/admin/orders/${orderId}/items/${orderItemId}`;
+        apiFetch(endpoint, {
+            method: 'PATCH', headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({served: isChecked})
+        }).catch(err => {
+            checkbox.checked = !isChecked;
+            if (card) updateCompleteButton(card);
+            showToast(err.message);
+        });
     };
 
     const completeServeOrder = async (button) => {
@@ -365,22 +372,15 @@
         const orderId = button?.getAttribute('data-order-id');
         if (!orderId) return;
 
-        const url = `/admin/orders/${orderId}/complete`;
+        const url = `/api/admin/orders/${orderId}`;
 
         const prev = button.disabled;
         button.disabled = true;
         try {
-            const res = await fetch(url, {
-                method: 'POST',
-                headers: {Accept: 'application/json'},
-            });
-            if (!res.ok) {
-                const errMsg = await ApiUtils.readErrorMessage(res);
-                throw new Error(errMsg || '오류가 발생했습니다.');
-            }
-
+            const res = await apiFetch(url, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: 'COMPLETED'}) });
             const data = await res.json();
-            if (data?.message) showToast(data.message);
+
+            if (data.status === 'COMPLETED') showToast('서빙이 완료되었습니다.');
         } catch (err) {
             console.error(err);
             showToast(err?.message || '오류가 발생했습니다.');

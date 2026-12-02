@@ -7,6 +7,9 @@
 
     <link rel="stylesheet" th:href="@{/css/admin-unified.css}" />
     <script src="https://kit.fontawesome.com/a3ff865f92.js" crossorigin="anonymous"></script>
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <script th:src="@{/js/api.js}"></script>
 </head>
 
 <body class="admin">
@@ -73,7 +76,7 @@
 
 <script th:src="@{/js/admin-sidebar.js}"></script>
 <script th:src="@{/js/toast.js}"></script>
-<script th:src="@{/js/api.js}"></script>
+
 <!-- 공통 스크립트 끝 -->
 
 <script th:inline="javascript">
@@ -94,11 +97,12 @@
     /* =========================================================
     * Utils
     * ========================================================= */
-    const postJson = async (url) => {
-        const res = await fetch(url, {
-            method: 'POST',
-            headers: { Accept: 'application/json' },
-        });
+    const safeJson = (str) => {
+        try { return JSON.parse(str); } catch { return null; }
+    };
+
+    const patchJson = async (url, body) => {
+        const res = await apiFetch(url, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
         const text = await res.text();
         const data = ApiUtils.safeJson(text);
 
@@ -213,15 +217,14 @@
 
         if (!orderId || !orderItemId || !checkbox) return;
 
-        const url = isCooked
-            ? `/admin/kitchen/orders/${orderId}/items/${orderItemId}/cook`
-            : `/admin/kitchen/orders/${orderId}/items/${orderItemId}/uncook`;
+        const url = `/api/admin/orders/${orderId}/items/${orderItemId}`;
 
         await disableWhile(checkbox, async () => {
             try {
-                const result = await postJson(url);
-                if (!result.success) {
-                    showToast(result.message || '처리 실패');                    checkbox.checked = !isCooked;
+                const result = await patchJson(url, {cooked: isCooked});
+                if (result.cooked !== isCooked) {
+                    alert('처리 실패: ' + (result.message || 'unknown'));
+                    checkbox.checked = !isCooked;
                 }
             } catch (err) {
                 console.error(err);
@@ -236,14 +239,12 @@
         const orderId = button?.getAttribute('data-order-id');
         if (!orderId) return;
 
-        const url = `/admin/kitchen/orders/${orderId}/complete`;
+        const url = `/api/admin/orders/${orderId}`;
 
         await disableWhile(button, async () => {
             try {
-                const result = await postJson(url);
-                if (result.success && result.message) {
-                    showToast(result.message);
-                }
+                const result = await patchJson(url, {status: 'SERVING'});
+                if (result.status === 'SERVING') showToast('조리가 완료되었습니다.');
             } catch (err) {
                 console.error(err);
                 showToast(err?.message || '오류가 발생했습니다.');            }

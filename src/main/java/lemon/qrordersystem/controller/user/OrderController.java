@@ -8,6 +8,8 @@ import lemon.qrordersystem.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.servlet.view.RedirectView;
+import org.springframework.http.HttpStatus;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -36,7 +38,7 @@ public class OrderController {
      * 3) 결제 페이지로 redirect
      */
     @PostMapping
-    public String orderCreate(
+    public RedirectView orderCreate(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             HttpServletRequest request) {
 
@@ -45,7 +47,9 @@ public class OrderController {
 
         // PAYMENT_PENDING 있으면 그걸로 결제 계속하기
         Order order = orderService.getOrCreatePaymentPendingOrder(tableId, sessionId); // cart는 ORDERING 상태로 전이 && (order 생성 or get)
-         return "redirect:/payments/" + order.getId();
+        RedirectView redirect = new RedirectView("/payments/" + order.getId(), true);
+        redirect.setStatusCode(HttpStatus.SEE_OTHER);
+        return redirect;
     }
 
     /**

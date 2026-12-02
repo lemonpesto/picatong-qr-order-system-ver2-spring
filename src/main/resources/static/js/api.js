@@ -16,3 +16,17 @@ const ApiUtils = (() => {
         readErrorMessage,
     };
 })();
+
+window.apiFetch = async (url, options = {}) => {
+    const headers = new Headers(options.headers);
+    headers.set('Accept', 'application/json');
+    const token = document.querySelector('meta[name="_csrf"]')?.content;
+    const header = document.querySelector('meta[name="_csrf_header"]')?.content;
+    if (token && header) headers.set(header, token);
+    const response = await fetch(url, {...options, headers});
+    if (!response.ok) {
+        const error = await response.json().catch(() => null);
+        throw new Error(error?.message || `HTTP ${response.status}`);
+    }
+    return response;
+};

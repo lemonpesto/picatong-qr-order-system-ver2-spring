@@ -7,6 +7,9 @@
 
     <link rel="stylesheet" href="/css/user-unified.css"/>
     <script src="https://kit.fontawesome.com/a3ff865f92.js" crossorigin="anonymous"></script>
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <script th:src="@{/js/api.js}"></script>
 </head>
 
 <body class="user">
@@ -112,7 +115,7 @@
 
 <div id="overlay" class="user-overlay u-hidden"></div>
 <script th:src="@{/js/toast.js}"></script>
-<script th:src="@{/js/api.js}"></script>
+
 
 
 <!-- WebSocket libs -->
@@ -346,7 +349,7 @@
         if (!currItemId) return;
 
         try {
-            const res = await fetch("api/cart/items", {
+            const res = await apiFetch("/api/cart/items", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({itemId: currItemId, quantity: qty}),
@@ -390,7 +393,7 @@
     async function refreshCartSummaryFromServer() {
         if (!document.getElementById("view-cart")) return;
         try {
-            const res = await fetch("api/cart");
+            const res = await apiFetch("/api/cart");
             if (!res.ok) return;
             const data = await res.json();
             renderCartButton(data);

@@ -1,5 +1,6 @@
 package lemon.qrordersystem.service;
 
+import lemon.qrordersystem.dto.OrderItemStateDto;
 import lemon.qrordersystem.entity.cart.Cart;
 import lemon.qrordersystem.entity.cart.CartItem;
 import lemon.qrordersystem.entity.item.Item;
@@ -322,6 +323,46 @@ public class OrderService {
 
         // 트랜잭션 커밋 후 WebSocket 알림
         ws.serveOrderComplete(orderId); // 서빙 페이지 내 동기화
+    }
+
+    /** Apply a supported administrator transition; replaying the same target is a no-op. */
+    @Transactional
+    public OrderStatus updateStatus(Long orderId, OrderStatus target) {
+        Order order = orderRepository.findById(orderId)
+                .orElseThrow(() -> new OrderNotFoundException(orderId));
+        if (target != OrderStatus.COOKING && target != OrderStatus.SERVING
+                && target != OrderStatus.COMPLETED && target != OrderStatus.CANCELLED) {
+            throw new BusinessException("지원하지 않는 관리자 주문 상태입니다.");
+        }
+        if (order.getStatus() == target) return target;
+        switch (target) {
+            case COOKING -> confirmPayment(orderId);
+            case SERVING -> {
+                if (order.getStatus() != OrderStatus.COOKING) {
+                    throw new IllegalStateException("조리 중인 주문만 서빙 단계로 변경할 수 있습니다.");
+                }
+                completeCooking(orderId);
+            }
+            case COMPLETED -> completeServing(orderId);
+            case CANCELLED -> cancelOrder(orderId);
+            default -> throw new BusinessException("지원하지 않는 관리자 주문 상태입니다.");
+        }
+        return order.getStatus();
+    }
+
+    @Transactional
+    public OrderItemStateDto updateItemState(Long orderId, Long orderItemId, Boolean cooked, Boolean served) {
+        OrderItem item = orderItemRepository.findByIdAndOrder_Id(orderItemId, orderId)
+                .orElseThrow(() -> new OrderNotFoundException(orderId));
+        if (cooked != null) {
+            if (cooked) markItemAsCooked(orderId, orderItemId);
+            else markItemAsUncooked(orderId, orderItemId);
+        }
+        if (served != null) {
+            if (served) markItemAsServed(orderId, orderItemId);
+            else markItemAsUnserved(orderId, orderItemId);
+        }
+        return new OrderItemStateDto(orderId, orderItemId, item.getCooked(), item.getServed());
     }
 
     // ============================================================================

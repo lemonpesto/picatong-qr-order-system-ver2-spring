@@ -8,14 +8,14 @@ import lemon.qrordersystem.service.WebSocketService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.stereotype.Controller;
+import jakarta.validation.Valid;
+import lemon.qrordersystem.dto.UpdateCartItemRequest;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.Map;
 
 @RestController
+@RequestMapping(value = "/api/cart", produces = "application/json")
 @RequiredArgsConstructor
-@RequestMapping("/api/cart")
 public class CartApiController {
 
     private final CartService cartService;
@@ -24,10 +24,10 @@ public class CartApiController {
     /**
      * 장바구니에 메뉴 추가
      */
-    @PostMapping("/items")
+    @PostMapping(value = "/items", consumes = "application/json")
     public ResponseEntity<CartSummaryDto> addToCart(
             @AuthenticationPrincipal CustomUserDetails userDetails,
-            @RequestBody AddToCartRequest req) {
+            @Valid @RequestBody AddToCartRequest req) {
 
         Long tableId = userDetails.getId();
         cartService.addItem(tableId, req.getItemId(), req.getQuantity());
@@ -53,14 +53,14 @@ public class CartApiController {
     /**
      * 장바구니 아이템 수량 변경
      */
-    @PatchMapping("/items/{itemId}")
+    @PatchMapping(value = "/items/{itemId}", consumes = "application/json")
     public ResponseEntity<CartSummaryDto> updateCart(
             @AuthenticationPrincipal CustomUserDetails userDetails,
             @PathVariable Long itemId,
-            @RequestBody Map<String, Integer> body) {
+            @Valid @RequestBody UpdateCartItemRequest body) {
 
         Long tableId = userDetails.getId();
-        cartService.updateQuantity(tableId, itemId, body.get("qty"));
+        cartService.updateQuantity(tableId, itemId, body.quantity());
 
         // 트랜잭션 커밋 후 WebSocket 알림
         CartSummaryDto summary = cartService.getCartSummary(tableId);

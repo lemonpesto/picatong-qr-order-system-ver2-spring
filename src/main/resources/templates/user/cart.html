@@ -7,6 +7,9 @@
 
     <link rel="stylesheet" href="/css/user-unified.css" />
     <script src="https://kit.fontawesome.com/a3ff865f92.js" crossorigin="anonymous"></script>
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <script th:src="@{/js/api.js}"></script>
 </head>
 
 <body class="user">
@@ -76,12 +79,11 @@
 
 <!-- 주문하기 버튼 -->
 <div id="bottom-bar" th:if="${!#lists.isEmpty(cartItems)}" class="user-bottombar">
-    <form th:action="@{/orders}" method="post" class="u-btn u-btn--primary user-bottombar__btn">
-        <button type="submit" id="order" class="u-btn u-btn--primary">
-            총&nbsp;<span id="total-amount" th:text="${#numbers.formatInteger(summary.totalAmount, 0, 'COMMA')}">0</span>원 주문하기
-        </button>
+    <form th:action="@{/orders}" method="post" style="width:100%">
+    <button type="submit" id="order" class="u-btn u-btn--primary user-bottombar__btn">
+        총&nbsp;<span id="total-amount" th:text="${#numbers.formatInteger(summary.totalAmount, 0, 'COMMA')}">0</span>원 주문하기
+    </button>
     </form>
-
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
@@ -235,16 +237,16 @@
     };
 
     const updateQty = async (itemId, qty) => {
-        const res = await fetch(`api/cart/items/${encodeURIComponent(itemId)}`, {
+        const res = await apiFetch(`/api/cart/items/${encodeURIComponent(itemId)}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ qty }),
+            body: JSON.stringify({ quantity: qty }),
         });
         if (!res.ok) throw new Error(await res.text());
     };
 
     const deleteItem = async (itemId) => {
-        const res = await fetch(`api/cart/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
+        const res = await apiFetch(`/api/cart/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' });
         if (!res.ok) throw new Error(await res.text());
     };
 

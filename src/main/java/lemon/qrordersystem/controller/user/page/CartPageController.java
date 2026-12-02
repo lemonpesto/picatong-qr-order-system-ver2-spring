@@ -33,8 +33,8 @@ public class CartPageController {
         Long tableId = userDetails.getId();
 
         // 장바구니 상태 확인
-        Cart cart = cartService.getOrCreateCart(tableId);
-        boolean isOrdering = (cart.getStatus() == CartStatus.ORDERING);
+        boolean isOrdering = cartService.findCurrentCart(tableId)
+                .map(cart -> cart.getStatus() == CartStatus.ORDERING).orElse(false);
 
         // 장바구니 아이템과 요약 정보
         List<CartItem> cartItems = cartService.getCartItems(userDetails.getId());
