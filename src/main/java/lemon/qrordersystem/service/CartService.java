@@ -9,6 +9,8 @@ import lemon.qrordersystem.entity.cart.CartStatus;
 import lemon.qrordersystem.entity.item.Item;
 import lemon.qrordersystem.entity.table.TableEntity;
 import lemon.qrordersystem.exception.BusinessException;
+import lemon.qrordersystem.exception.CartItemNotFoundException;
+import lemon.qrordersystem.exception.ResourceConflictException;
 import lemon.qrordersystem.exception.ItemNotFoundException;
 import lemon.qrordersystem.exception.ItemSoldOutException;
 import lemon.qrordersystem.repository.CartItemRepository;
@@ -131,13 +133,13 @@ public class CartService {
      * 장바구니 아이템 수량 변경
      */
     public void updateQuantity(Long tableId, Long itemId, Integer quantity) {
-        Cart cart = getOrCreateCart(tableId);
+        Cart cart = findCurrentCart(tableId).orElseThrow(() -> new CartItemNotFoundException(itemId));
         assertEditable(cart);
 
         CartItem ci = cart.getCartItems().stream()
                 .filter(x -> x.getItem() != null && x.getItem().getId().equals(itemId))
                 .findFirst()
-                .orElseThrow(() -> new BusinessException("장바구니에 해당 아이템이 없습니다."));
+                .orElseThrow(() -> new CartItemNotFoundException(itemId));
 
         if (quantity <= 0) {
             cart.getCartItems().remove(ci);
@@ -150,7 +152,7 @@ public class CartService {
      * 장바구니 아이템 삭제
      */
     public void deleteItem(Long tableId, Long itemId) {
-        Cart cart = getOrCreateCart(tableId);
+        Cart cart = findCurrentCart(tableId).orElseThrow(() -> new CartItemNotFoundException(itemId));
         assertEditable(cart);
 
         boolean removed = cart.getCartItems().removeIf(ci ->
@@ -158,7 +160,7 @@ public class CartService {
         );
 
         if (!removed) {
-            throw new BusinessException("장바구니에 해당 아이템이 없습니다.");
+            throw new CartItemNotFoundException(itemId);
         }
     }
 
@@ -189,15 +191,21 @@ public class CartService {
         return new CartSummaryDto(totalQuantity, totalAmount);
     }
 
+    @Transactional(readOnly = true)
+    public Optional<Cart> findCurrentCart(Long tableId) {
+        return cartRepository.findFirstByTable_IdAndStatusInOrderByIdDesc(
+                tableId, List.of(CartStatus.ORDERING, CartStatus.ACTIVE));
+    }
+
     /**
      * 장바구니 아이템 목록 조회
      */
     @Transactional(readOnly = true)
     public List<CartItem> getCartItems(Long tableId) {
-        Cart cart = getOrCreateCart(tableId);
-        assertEditable(cart);
-
-        return cart.getCartItems();
+        return findCurrentCart(tableId).map(cart -> {
+            assertEditable(cart);
+            return cart.getCartItems();
+        }).orElseGet(List::of);
     }
 
     /**
@@ -205,17 +213,20 @@ public class CartService {
      */
     public void clearCart(Long tableId) {
         Optional<Cart> cartOpt = cartRepository
-                .findByTable_IdAndStatus(tableId, CartStatus.ACTIVE);
+                .findFirstByTable_IdAndStatusInOrderByIdDesc(
+                        tableId, List.of(CartStatus.ACTIVE, CartStatus.ORDERING)
+                );
 
         if (cartOpt.isPresent()) {
             Cart cart = cartOpt.get();
             cartItemRepository.deleteByCartId(cart.getId());
+            cart.getCartItems().clear();
         }
     }
 
     private void assertEditable(Cart cart) {
         if (!cart.isEditable()) {
-            throw new BusinessException("현재 주문 중입니다.");
+            throw new ResourceConflictException("현재 주문 중입니다.");
         }
     }
 
@@ -226,8 +237,7 @@ public class CartService {
         );
 
         if (cartOpt.isEmpty()) {
-            return new CartSyncDto(new CartSummaryDto(0, 0), List.of());
-        }
+            return new CartSyncDto(new CartSummaryDto(0, 0), List.of(), false);        }
 
         Cart cart = cartOpt.get();
 
@@ -247,6 +257,6 @@ public class CartService {
                 lines.stream().mapToInt(CartSyncDto.CartLineDto::lineAmount).sum()
         );
 
-        return new CartSyncDto(summary, lines);
-    }
+        boolean ordering = cart.getStatus() == CartStatus.ORDERING;
+        return new CartSyncDto(summary, lines, ordering);    }
 }

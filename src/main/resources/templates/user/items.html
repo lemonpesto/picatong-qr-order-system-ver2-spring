@@ -7,6 +7,9 @@
 
     <link rel="stylesheet" href="/css/user-unified.css"/>
     <script src="https://kit.fontawesome.com/a3ff865f92.js" crossorigin="anonymous"></script>
+    <meta name="_csrf" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:content="${_csrf.headerName}">
+    <script th:src="@{/js/api.js}"></script>
 </head>
 
 <body class="user">
@@ -27,13 +30,9 @@
 </div>
 
 <div class="user-callouts">
-<!--    <div class="user-callout">-->
-<!--        <i class="fa-solid fa-bullhorn user-callout__icon"></i>-->
-<!--        <span class="user-callout__text">최초 주문 시 안주를 포함하여 10,000원 이상 주문 필수입니다!</span>-->
-<!--    </div>-->
     <div class="user-callout">
         <i class="fa-solid fa-bullhorn user-callout__icon"></i>
-        <span class="user-callout__text">라스트 오더는 23시입니다.</span>
+        <span class="user-callout__text">테이블당 메인 메뉴 1개 이상 주문 필수입니다!</span>
     </div>
 </div>
 
@@ -74,7 +73,7 @@
 </div>
 
 <!-- 장바구니 보기 버튼 -->
-<div class="user-bottombar">
+<div id="cart-bottombar" class="user-bottombar" th:classappend="${isOrdering} ? ' u-hidden' : ''">
     <a href="/cart" id="view-cart" class="u-btn u-btn--primary user-bottombar__btn u-hidden">장바구니 보기</a>
 </div>
 
@@ -117,6 +116,8 @@
 <div id="overlay" class="user-overlay u-hidden"></div>
 <script th:src="@{/js/toast.js}"></script>
 
+
+
 <!-- WebSocket libs -->
 <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
@@ -124,6 +125,8 @@
 
 <script th:inline="javascript">
     const tableId = /*[[${tableId}]]*/ null;
+    let cartOrdering = /*[[${isOrdering}]]*/ false;
+    const sessionId = /*[[${sessionId}]]*/ null;
 
     let currItemId = null;
     let currPrice = 0;
@@ -137,11 +140,18 @@
         bindCategoryScroll();
         bindBottomSheet();
 
+        toggleCartBar(cartOrdering);
         refreshCartSummaryFromServer();
 
         connectNavTopic();
         connectCartTopic();
         connectItemUpdateTopic();
+
+        const pendingToast = sessionStorage.getItem('pending-toast');
+        if (pendingToast) {
+            sessionStorage.removeItem('pending-toast');
+            showToast(pendingToast);
+        }
     });
 
     window.addEventListener("beforeunload", () => {
@@ -168,10 +178,23 @@
 
         navStomp.connect({}, () => {
             navStomp.subscribe(`/topic/tables/${tableId}/nav`, (frame) => {
-                const evt = safeJson(frame.body);
+                const evt = ApiUtils.safeJson(frame.body);
                 if (!evt) return;
 
                 if (evt.type === "REDIRECT" && evt.data?.url) {
+                    // const targetPath = new URL(evt.data.url, window.location.origin).pathname;
+                    // if (targetPath === window.location.pathname) {
+                    //     if (evt.data?.message) {
+                    //         showToast(evt.data.message);
+                    //     }
+                    //     return;
+                    // }
+                    if (evt.data?.sourceSessionId && sessionId && evt.data.sourceSessionId === sessionId) {
+                        return;
+                    }
+                    if (evt.data?.message) {
+                        sessionStorage.setItem('pending-toast', evt.data.message);
+                    }
                     window.location.replace(evt.data.url);
                     return;
                 }
@@ -191,10 +214,14 @@
 
         cartStomp.connect({}, () => {
             cartStomp.subscribe(`/topic/tables/${tableId}/cart`, (frame) => {
-                const evt = safeJson(frame.body);
+                const evt = ApiUtils.safeJson(frame.body);
                 if (!evt || evt.type !== "CART_UPDATED") return;
 
                 const summary = evt.data?.summary;
+                if (evt.data?.ordering != null) {
+                    cartOrdering = evt.data.ordering;
+                    toggleCartBar(cartOrdering);
+                }
                 if (summary) renderCartButton(summary);
                 else refreshCartSummaryFromServer();
             });
@@ -208,7 +235,7 @@
 
         itemUpdateStomp.connect({}, () => {
             itemUpdateStomp.subscribe("/topic/items/updated", (frame) => {
-                const evt = safeJson(frame.body);
+                const evt = ApiUtils.safeJson(frame.body);
                 if (!evt || evt.type !== "ITEM_UPDATED") return;
 
                 const it = evt.data;
@@ -322,20 +349,20 @@
         if (!currItemId) return;
 
         try {
-            const res = await fetch("/cart/add", {
+            const res = await apiFetch("/api/cart/items", {
                 method: "POST",
                 headers: {"Content-Type": "application/json"},
                 body: JSON.stringify({itemId: currItemId, quantity: qty}),
             });
 
             if (!res.ok) {
-                const errMsg = await res.text().catch(() => "");
+                const errMsg = await ApiUtils.readErrorMessage(res);
                 throw new Error(errMsg || "장바구니 담기 실패");
             }
 
             const maybeJson = await res.text();
             if (maybeJson) {
-                const parsed = safeJson(maybeJson);
+                const parsed = ApiUtils.safeJson(maybeJson);
                 if (parsed && (parsed.totalAmount != null || parsed.totalQuantity != null)) {
                     renderCartButton(parsed);
                 }
@@ -351,10 +378,11 @@
 
     function renderCartButton(summary) {
         const viewCart = document.getElementById("view-cart");
+        if (!viewCart) return;
         const totalQuantity = Number(summary?.totalQuantity ?? 0);
         const totalAmount = Number(summary?.totalAmount ?? 0);
 
-        if (totalQuantity > 0) {
+        if (!cartOrdering && totalQuantity > 0) {
             viewCart.textContent = `총 ${formatComma(totalAmount)}원 장바구니 보기 (${totalQuantity})`;
             viewCart.classList.remove("u-hidden");
         } else {
@@ -363,8 +391,9 @@
     }
 
     async function refreshCartSummaryFromServer() {
+        if (!document.getElementById("view-cart")) return;
         try {
-            const res = await fetch("/cart/summary");
+            const res = await apiFetch("/api/cart");
             if (!res.ok) return;
             const data = await res.json();
             renderCartButton(data);
@@ -373,12 +402,11 @@
         }
     }
 
-    function safeJson(str) {
-        try {
-            return JSON.parse(str);
-        } catch {
-            return null;
-        }
+    function toggleCartBar(ordering) {
+        const bar = document.getElementById("cart-bottombar");
+        if (!bar) return;
+        if (ordering) bar.classList.add("u-hidden");
+        else bar.classList.remove("u-hidden");
     }
 
     function formatComma(n) {

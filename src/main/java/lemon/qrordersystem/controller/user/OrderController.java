@@ -1,5 +1,6 @@
 package lemon.qrordersystem.controller.user;
 
+import jakarta.servlet.http.HttpServletRequest;
 import lemon.qrordersystem.entity.order.Order;
 import lemon.qrordersystem.security.CustomUserDetails;
 import lemon.qrordersystem.service.CartService;
@@ -7,6 +8,8 @@ import lemon.qrordersystem.service.OrderService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
+import org.springframework.web.servlet.view.RedirectView;
+import org.springframework.http.HttpStatus;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -34,21 +37,25 @@ public class OrderController {
      * 2) 장바구니 아이템으로 Order 생성
      * 3) 결제 페이지로 redirect
      */
-    @GetMapping("/create")
-    public String orderCreate(
-            @AuthenticationPrincipal CustomUserDetails userDetails) {
+    @PostMapping
+    public RedirectView orderCreate(
+            @AuthenticationPrincipal CustomUserDetails userDetails,
+            HttpServletRequest request) {
 
         Long tableId = userDetails.getId();
+        String sessionId = request.getSession().getId();
 
         // PAYMENT_PENDING 있으면 그걸로 결제 계속하기
-        Order order = orderService.getOrCreatePaymentPendingOrder(tableId); // cart는 ORDERING 상태로 전이 && (order 생성 or get)
-        return "redirect:/payment?orderId=" + order.getId();
+        Order order = orderService.getOrCreatePaymentPendingOrder(tableId, sessionId); // cart는 ORDERING 상태로 전이 && (order 생성 or get)
+        RedirectView redirect = new RedirectView("/payments/" + order.getId(), true);
+        redirect.setStatusCode(HttpStatus.SEE_OTHER);
+        return redirect;
     }
 
     /**
      * 주문 내역 조회
      */
-    @GetMapping("/history")
+    @GetMapping
     public String orderHistory(
             @RequestParam(required = false) String returnUrl,
             @AuthenticationPrincipal CustomUserDetails userDetails,

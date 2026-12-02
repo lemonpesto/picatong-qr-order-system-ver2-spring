@@ -51,35 +51,4 @@ public class AdminKitchenController {
         return "admin/orders-kitchen";
     }
 
-    /**
-     * 개별 아이템 조리 완료 처리
-     */
-    @PostMapping("/{orderId}/items/{orderItemId}/cook")
-    @ResponseBody
-    public Map<String, Object> cookItem(@PathVariable Long orderId,
-                                        @PathVariable Long orderItemId) {
-        orderService.markItemAsCooked(orderId, orderItemId);
-        return Map.of("success", true);
-    }
-
-    /**
-     * 개별 아이템 조리 취소 처리
-     */
-    @PostMapping("/{orderId}/items/{orderItemId}/uncook")
-    @ResponseBody
-    public Map<String, Object> uncookItem(@PathVariable Long orderId,
-                                          @PathVariable Long orderItemId) {
-        orderService.markItemAsUncooked(orderId, orderItemId);
-        return Map.of("success", true);
-    }
-
-    /**
-     * 전체 조리 완료 처리
-     */
-    @PostMapping("/{orderId}/complete")
-    @ResponseBody
-    public Map<String, Object> completeCooking(@PathVariable Long orderId) {
-        orderService.completeCooking(orderId);
-        return Map.of("success", true, "message", "조리가 완료되었습니다.");
-    }
 }

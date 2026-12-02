@@ -38,3 +38,6 @@ out/
 
 ### VS Code ###
 .vscode/
+
+# Self-contained H2 test configuration (no production credentials)
+!src/test/resources/application.properties
